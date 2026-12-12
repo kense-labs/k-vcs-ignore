@@ -1,0 +1,10 @@
+package {
+    name = "vcs_ignore"
+    version = "0.1.0"
+    license = "MIT"
+}
+dependencies {}
+dev_dependencies {}
+build { entry = "vcs_ignore.k" output = "build" }
+test { directory = "tests" }
+verification { directory = "verification" }

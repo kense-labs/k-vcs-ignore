@@ -30,9 +30,9 @@ fn matches_path(rules: const u8[:], path: const u8[:], directory: bool, out: Dec
             let effect = glob::gitignore_rule_match(pat, path[..end], end < path.len || directory);
             if effect != 0 { decision.ignored = effect > 0; decision.line = i + 1; }
         }
-        if decision.ignored || end == path.len { out = decision; return 0; }
+        if decision.ignored || end == path.len { out = decision; break; }
     }
-    return 1;
+    return 0;
 }
 fn at_head(root: const u8[:], path: const u8[:], directory: bool, out: Decision&) -> i64 {
     var info = Info { .. }; if !repository_info(root, info) { return 2; }

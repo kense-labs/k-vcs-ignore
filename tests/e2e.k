@@ -37,7 +37,18 @@ fn main() {
     assert(vcs_ignore::matches_path(lines, "important.log", false, other) == 0 && !other.ignored);
     assert(vcs_ignore::matches_path(lines, "a/cache/x", false, other) == 0 && !other.ignored);
     assert(vcs_ignore::matches_path(lines, "../outside", false, result) == 1 && result.ignored && result.line == 2);
-    let head = str(dir, "/.git/HEAD"); assert(write_file(head, "ref: refs/heads/missing\n"));
+    assert(vcs_ignore::ignore_diagnostic(4) == "pattern limit exceeded");
+    // Exercise glob negated class, char range, escaped range end, unclosed '[', and escaped literal
+    let g_rules = "[!z][a-z][a-\\z]\n[unclosed\n\\x\n";
+    assert(vcs_ignore::matches_path(g_rules, "amq", false, other) == 0 && other.ignored);
+    assert(vcs_ignore::matches_path(g_rules, "[unclosed", false, other) == 0 && other.ignored);
+    assert(vcs_ignore::matches_path(g_rules, "x", false, other) == 0 && other.ignored);
+    // Exercise packed-refs and detached HEAD
+    fixture(dir, "pack-refs\0--all");
+    assert(vcs_ignore::at_head(dir, "中文.log", false, result) == 0 && result.ignored);
+    let head = str(dir, "/.git/HEAD");
+    assert(write_file(head, "0123456789abcdef0123456789abcdef01234567\n") && vcs_ignore::at_head(dir, "中文.log", false, result) == 0);
+    assert(write_file(head, "ref: refs/heads/missing\n"));
     let err = vcs_ignore::at_head(dir, "中文.log", false, result);
     assert(err == 2 && vcs_ignore::ignore_diagnostic(err) == "unknown HEAD" && result.ignored);
     var contents = str(""); assert(read_file(end, contents) && contents[..] == "tracked");

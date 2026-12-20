@@ -1,6 +1,6 @@
 package {
     name = "vcs_ignore"
-    version = "0.2.0"
+    version = "0.2.1"
     license = "MIT"
     edition = "2026"
     description = "K0922 K 忽略匹配 (开发与运维 / 版本控制)"

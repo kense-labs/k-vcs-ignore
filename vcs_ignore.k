@@ -4,37 +4,65 @@ import os;
 import .internal.glob;
 
 struct Decision { ignored: bool = false, line: i64 = 0 }
-fn ignore_diagnostic(code: i64) -> const u8[:] {
+inline fn ignore_diagnostic(code: i64) -> const u8[:] {
     if code == 0 { return "ok"; } if code == 1 { return "invalid relative path"; }
     if code == 2 { return "unknown HEAD"; } if code == 3 { return "unreadable ignore file"; }
     return "pattern limit exceeded";
 }
 fn matches_path(rules: const u8[:], path: const u8[:], directory: bool, out: Decision&) -> i64 {
-    if path.len == 0 || path.len > 4095 || contains(path, 0) || contains(path, 92) { return 1; }
-    for part in split(path, 47) { if part.len == 0 || part == "." || part == ".." { return 1; } }
-    if rules.len > 65536 || contains(rules, 0) { return 4; }
-    let rows = split(rules, 10);
-    for line in rows {
-        var wild = 0; for c in line { if c == '*' { wild += 1; } }
-        if line.len > 1024 || wild > 16 { return 4; }
+    let plen = path.len;
+    if plen == 0 || plen > 4095 { return 1; }
+    var seg_start = 0;
+    for i in plen + 1 {
+        let is_end = i == plen;
+        let c = if is_end { 47 as u8 } else { path[i] };
+        if c == 0 || c == 92 { return 1; }
+        if c == 47 {
+            let slen = i - seg_start;
+            if slen == 0 || (slen == 1 && path[seg_start] == 46) || (slen == 2 && path[seg_start] == 46 && path[seg_start + 1] == 46) { return 1; }
+            seg_start = i + 1;
+        }
     }
-    for end in 1..path.len + 1 {
-        if end < path.len && path[end] != '/' { continue; }
+    let rlen = rules.len;
+    if rlen > 65536 { return 4; }
+    // Single-pass rule validation & line slicing (zero split allocation)
+    var line_starts: i64[>..] = []; var line_ends: i64[>..] = [];
+    var lstart = 0; var wild = 0;
+    for i in rlen + 1 {
+        let is_end = i == rlen;
+        let c = if is_end { 10 as u8 } else { rules[i] };
+        if c == 0 { return 4; }
+        if c == 42 { wild += 1; }
+        if c == 10 {
+            let ll = i - lstart;
+            if ll > 1024 || wild > 16 { return 4; }
+            var n = ll;
+            if n > 0 && rules[lstart + n - 1] == 13 { n -= 1; }
+            while n > 0 && rules[lstart + n - 1] == 32 && (n < 2 || rules[lstart + n - 2] != 92) { n -= 1; }
+            line_starts.push(lstart); line_ends.push(lstart + n);
+            lstart = i + 1; wild = 0;
+        }
+    }
+    let nrows = line_starts.len;
+    for end in 1..plen + 1 {
+        if end < plen && path[end] != '/' { continue; }
+        let sub = path[0..end];
+        let is_dir = end < plen || directory;
         var decision = Decision { .. };
-        for i in rows.len {
-            let raw = rows[i]; var n = raw.len;
-            if n > 0 && raw[n - 1] == 13 { n -= 1; }
-            while n > 0 && raw[n - 1] == 32 && (n < 2 || raw[n - 2] != 92) { n -= 1; }
-            let pat = raw[..n];
-            if ends_with(pat, "/**") && pat.len > 3 && pat[..pat.len - 3] == path[..end] { continue; }
-            let effect = glob::gitignore_rule_match(pat, path[..end], end < path.len || directory);
+        for i in nrows {
+            let ls = line_starts[i]; let le = line_ends[i];
+            if ls >= le || ls < 0 || le > rlen { continue; }
+            let pat = rules[ls..le];
+            let pat_len = le - ls;
+            if pat_len > 3 && pat[pat_len - 3] == 47 && pat[pat_len - 2] == 42 && pat[pat_len - 1] == 42 && pat[0..pat_len - 3] == sub { continue; }
+            let effect = glob::gitignore_rule_match(pat, sub, is_dir);
             if effect != 0 { decision.ignored = effect > 0; decision.line = i + 1; }
         }
-        if decision.ignored || end == path.len { out = decision; break; }
+        if decision.ignored || end == plen { out = decision; break; }
     }
     return 0;
 }
-fn at_head(root: const u8[:], path: const u8[:], directory: bool, out: Decision&) -> i64 {
+inline fn at_head(root: const u8[:], path: const u8[:], directory: bool, out: Decision&) -> i64 {
     var info = Info { .. }; if !repository_info(root, info) { return 2; }
     let file = str(root, "/.gitignore"); var data = str("");
     if stat_kind(file, false) != 0 {
@@ -43,10 +71,10 @@ fn at_head(root: const u8[:], path: const u8[:], directory: bool, out: Decision&
     return matches_path(data, path, directory, out);
 }
 struct Info { branch: u8[..255] = "", oid: u8[..64] = "", detached: bool = false }
-fn object_id(s: const u8[:]) -> bool {
+inline fn object_id(s: const u8[:]) -> bool {
     if s.len != 40 && s.len != 64 { return false; } for c in s { if ascii::hex_value(c) < 0 { return false; } } return true;
 }
-fn detached(s: const u8[:], out: Info&) -> bool {
+inline fn detached(s: const u8[:], out: Info&) -> bool {
     if !object_id(s) { return false; } out = Info { "", s, true }; return true;
 }
 fn repository_info(root: const u8[:], out: Info&) -> bool {

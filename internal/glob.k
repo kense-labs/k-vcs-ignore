@@ -6,26 +6,28 @@ import std;
 recursive fn match_seg(pat: const u8[:], pi: i64, text: const u8[:], ti: i64) -> bool {
     var p = pi;
     var t = ti;
-    while p < pat.len {
+    let plen = pat.len;
+    let tlen = text.len;
+    while p < plen {
         let c = pat[p];
         if c == '*' {
-            while p < pat.len && pat[p] == '*' { p += 1; }
-            if p == pat.len { return true; }
+            while p < plen && pat[p] == '*' { p += 1; }
+            if p == plen { return true; }
             var k = t;
-            while k <= text.len {
+            while k <= tlen {
                 if match_seg(pat, p, text, k) { return true; }
                 k += 1;
             }
             return false;
         } else if c == '?' {
-            if t >= text.len { return false; }
+            if t >= tlen { return false; }
             p += 1;
             t += 1;
         } else if c == '[' {
-            if t >= text.len { return false; }
+            if t >= tlen { return false; }
             var q = p + 1;
             var neg = false;
-            if q < pat.len && (pat[q] == '!' || pat[q] == '^') {
+            if q < plen && (pat[q] == '!' || pat[q] == '^') {
                 neg = true;
                 q += 1;
             }
@@ -33,7 +35,7 @@ recursive fn match_seg(pat: const u8[:], pi: i64, text: const u8[:], ti: i64) ->
             var closed = false;
             let ch = text[t];
             var first = true;
-            while q < pat.len {
+            while q < plen {
                 if pat[q] == ']' && !first {
                     closed = true;
                     q += 1;
@@ -41,11 +43,11 @@ recursive fn match_seg(pat: const u8[:], pi: i64, text: const u8[:], ti: i64) ->
                 }
                 first = false;
                 var lo = pat[q];
-                if lo == '\\' && q + 1 < pat.len { q += 1; lo = pat[q]; }
-                if q + 2 < pat.len && pat[q + 1] == '-' && pat[q + 2] != ']' {
+                if lo == '\\' && q + 1 < plen { q += 1; lo = pat[q]; }
+                if q + 2 < plen && pat[q + 1] == '-' && pat[q + 2] != ']' {
                     var hi = pat[q + 2];
                     var adv = 3;
-                    if hi == '\\' && q + 3 < pat.len { hi = pat[q + 3]; adv = 4; }
+                    if hi == '\\' && q + 3 < plen { hi = pat[q + 3]; adv = 4; }
                     if ch >= lo && ch <= hi { matched = true; }
                     q += adv;
                 } else {
@@ -63,62 +65,72 @@ recursive fn match_seg(pat: const u8[:], pi: i64, text: const u8[:], ti: i64) ->
                 p = q;
                 t += 1;
             }
-        } else if c == '\\' && p + 1 < pat.len {
-            if t >= text.len || text[t] != pat[p + 1] { return false; }
+        } else if c == '\\' && p + 1 < plen {
+            if t >= tlen || text[t] != pat[p + 1] { return false; }
             p += 2;
             t += 1;
         } else {
-            if t >= text.len || text[t] != c { return false; }
+            if t >= tlen || text[t] != c { return false; }
             p += 1;
             t += 1;
         }
     }
-    return t == text.len;
+    return t == tlen;
 }
 
 // Match full slash-separated path against glob pattern supporting ** (0 or more path segments).
 recursive fn match_path_rec(pat: const u8[:], p0: i64, path: const u8[:], t0: i64) -> bool {
     var pi = p0;
     var ti = t0;
-    while pi < pat.len && pat[pi] == '/' { pi += 1; }
-    while ti < path.len && path[ti] == '/' { ti += 1; }
-    if pi >= pat.len && ti >= path.len { return true; }
-    if pi >= pat.len { return false; }
+    let plen = pat.len;
+    let tlen = path.len;
+    while pi < plen && pat[pi] == '/' { pi += 1; }
+    while ti < tlen && path[ti] == '/' { ti += 1; }
+    if pi >= plen && ti >= tlen { return true; }
+    if pi >= plen { return false; }
 
     var pe = pi;
-    while pe < pat.len && pat[pe] != '/' { pe += 1; }
+    while pe < plen && pat[pe] != '/' { pe += 1; }
     let pseg = pat[pi..pe];
 
-    if pseg == "**" {
-        // Match 0 segments
+    if pe - pi == 2 && pat[pi] == '*' && pat[pi + 1] == '*' {
         if match_path_rec(pat, pe, path, ti) { return true; }
-        // Or consume 1 segment of path and stay on **
-        if ti < path.len {
+        if ti < tlen {
             var te = ti;
-            while te < path.len && path[te] != '/' { te += 1; }
+            while te < tlen && path[te] != '/' { te += 1; }
             return match_path_rec(pat, pi, path, te);
         }
         return false;
     }
 
-    if ti >= path.len { return false; }
+    if ti >= tlen { return false; }
     var te = ti;
-    while te < path.len && path[te] != '/' { te += 1; }
+    while te < tlen && path[te] != '/' { te += 1; }
     let tseg = path[ti..te];
 
     if !match_seg(pseg, 0, tseg, 0) { return false; }
     return match_path_rec(pat, pe, path, te);
 }
 
-fn match_path(pat: const u8[:], path: const u8[:]) -> bool {
+inline fn match_path(pat: const u8[:], path: const u8[:]) -> bool {
     return match_path_rec(pat, 0, path, 0);
+}
+
+inline fn has_slash(s: const u8[:]) -> bool {
+    for c in s { if c == 47 { return true; } }
+    return false;
+}
+
+inline fn last_slash(s: const u8[:]) -> i64 {
+    var i = s.len - 1;
+    while i >= 0 { if s[i] == 47 { return i; } i -= 1; }
+    return -1;
 }
 
 // Gitignore-style single pattern match against a relative slash-separated path (e.g. "a/b/c.txt").
 // Returns: 0 = no match, 1 = positive match, -1 = negative (!pattern) match.
 fn gitignore_rule_match(raw_pat: const u8[:], rel_path: const u8[:], is_dir: bool) -> i32 {
     var p = raw_pat;
-    // Trim trailing spaces (unless escaped)
     while p.len > 0 && (p[p.len - 1] == '\r' || p[p.len - 1] == '\n') { p = p[..p.len - 1]; }
     if p.len == 0 || p[0] == '#' { return 0; }
     var neg = false;
@@ -141,7 +153,7 @@ fn gitignore_rule_match(raw_pat: const u8[:], rel_path: const u8[:], is_dir: boo
     if p[0] == '/' {
         anchored = true;
         p = p[1..];
-    } else if find(p, "/") >= 0 {
+    } else if has_slash(p) {
         anchored = true;
     }
 
@@ -149,8 +161,7 @@ fn gitignore_rule_match(raw_pat: const u8[:], rel_path: const u8[:], is_dir: boo
     if anchored {
         matched = match_path(p, rel_path);
     } else {
-        // Match against basename or any suffix segment
-        let slash = rfind(rel_path, "/");
+        let slash = last_slash(rel_path);
         let base = if slash >= 0 { rel_path[slash + 1..] } else { rel_path };
         matched = match_seg(p, 0, base, 0);
     }
@@ -158,9 +169,7 @@ fn gitignore_rule_match(raw_pat: const u8[:], rel_path: const u8[:], is_dir: boo
     return if neg { -1 } else { 1 };
 }
 
-// Evaluate a list of newline-separated gitignore patterns against rel_path.
-// Last matching rule wins.
-fn gitignore_match_lines(patterns_text: const u8[:], rel_path: const u8[:], is_dir: bool) -> bool {
+inline fn gitignore_match_lines(patterns_text: const u8[:], rel_path: const u8[:], is_dir: bool) -> bool {
     var matched = false;
     var pos = 0;
     while pos < patterns_text.len {
